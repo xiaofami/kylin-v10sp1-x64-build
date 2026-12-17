@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Resolve and validate upstream tag
         id: meta
@@ -41,6 +43,12 @@ jobs:
           tag=""
           input_ref="${INPUT_REF:-}"
           if [ -n "$input_ref" ]; then
+            case "$input_ref" in
+              *$'\n'*|*$'\r'*)
+                echo "::error::ref 含换行或回车字符，拒绝处理"
+                exit 1
+                ;;
+            esac
             if ! printf '%s' "$input_ref" | grep -Eq "$TAG_RE"; then
               echo "::error::ref 格式非法：$input_ref（示例：v0.2.85）"
               exit 1
@@ -48,15 +56,17 @@ jobs:
             tag="$input_ref"
           else
             tags=""
+            fetched="false"
             for attempt in 1 2 3; do
               if tags="$(git ls-remote --tags --refs https://github.com/VallierDev/uu-remote-linux.git 'refs/tags/v*' 2>/dev/null)"; then
-                [ -n "$tags" ] && break
+                fetched="true"
+                break
               fi
-              echo "git ls-remote 失败或无结果（第 ${attempt}/3 次），稍后重试" >&2
+              echo "git ls-remote 命令失败（第 ${attempt}/3 次），稍后重试" >&2
               tags=""
               sleep $((attempt * 3))
             done
-            if [ -z "$tags" ]; then
+            if [ "$fetched" != "true" ]; then
               echo "::error::无法列出上游 tag"
               exit 1
             fi
@@ -174,6 +184,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish or update GitHub Release
+        id: publish
         if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -265,6 +276,7 @@ jobs:
           SKIP_REASON: ${{ steps.release.outputs.skip_reason }}
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
         run: |
           set -Eeuo pipefail
           if [ "${SKIP:-}" = "true" ]; then
@@ -290,7 +302,11 @@ jobs:
             echo
             echo "- tag：${TAG}"
             echo "- version：${VERSION}"
-            echo "- Release：已发布/更新（${TAG}）"
+            if [ "${PUBLISH_OUTCOME:-}" = "success" ]; then
+              echo "- Release：已发布/更新（${TAG}）"
+            else
+              echo "- Release：未发布（publish outcome: ${PUBLISH_OUTCOME:-unknown}），请查看 Publish 步骤日志"
+            fi
             echo "- max GLIBC：${max_glibc}（上限 2.31）"
             echo
             echo "### 产物与 SHA256"
