@@ -1,0 +1,301 @@
+name: Build Kylin deb
+
+on:
+  schedule:
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '上游 tag（如 v0.2.85）；留空自动解析最新 tag'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: '该版本 Release 已存在时是否强制重建并更新资产'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-kylin-deb
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve and validate upstream tag
+        id: meta
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -Eeuo pipefail
+          TAG_RE='^v[0-9]+(\.[0-9]+){1,3}$'
+          tag=""
+          input_ref="${INPUT_REF:-}"
+          if [ -n "$input_ref" ]; then
+            if ! printf '%s' "$input_ref" | grep -Eq "$TAG_RE"; then
+              echo "::error::ref 格式非法：$input_ref（示例：v0.2.85）"
+              exit 1
+            fi
+            tag="$input_ref"
+          else
+            tags=""
+            for attempt in 1 2 3; do
+              if tags="$(git ls-remote --tags --refs https://github.com/VallierDev/uu-remote-linux.git 'refs/tags/v*' 2>/dev/null)"; then
+                [ -n "$tags" ] && break
+              fi
+              echo "git ls-remote 失败或无结果（第 ${attempt}/3 次），稍后重试" >&2
+              tags=""
+              sleep $((attempt * 3))
+            done
+            if [ -z "$tags" ]; then
+              echo "::error::无法列出上游 tag"
+              exit 1
+            fi
+            tag="$(printf '%s\n' "$tags" \
+              | sed 's#.*refs/tags/##' \
+              | grep -E "$TAG_RE" \
+              | sort -V | tail -n1 || true)"
+          fi
+
+          if [ -z "$tag" ]; then
+            echo "::warning::未找到符合格式 ^v[0-9]+(\\.[0-9]+){1,3}$ 的上游 release tag"
+            {
+              echo "tag="
+              echo "version="
+              echo "skip=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          version="${tag#v}"
+          echo "解析到上游 tag：$tag（version $version）"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check existing Release and decide skip
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          META_SKIP: ${{ steps.meta.outputs.skip }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -Eeuo pipefail
+          skip="false"
+          skip_reason=""
+          exists="false"
+
+          if [ "${META_SKIP:-false}" = "true" ]; then
+            skip="true"
+            skip_reason="no-upstream-tag"
+          else
+            status="$(curl -sS -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}")" \
+              || { echo "::error::查询 Release API 失败"; exit 1; }
+            case "$status" in
+              200) exists="true" ;;
+              404) exists="false" ;;
+              *)
+                echo "::error::查询 Release API 返回异常状态码：$status"
+                exit 1
+                ;;
+            esac
+            if [ "$exists" = "true" ] && [ "${FORCE:-false}" != "true" ]; then
+              skip="true"
+              skip_reason="release-exists"
+            fi
+          fi
+
+          {
+            echo "skip=$skip"
+            echo "skip_reason=$skip_reason"
+            echo "exists=$exists"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$skip" = "true" ]; then
+            msg="SKIP: ${TAG:-<no-tag>} skipped (${skip_reason})"
+            echo "$msg"
+            {
+              echo "## Build Kylin deb"
+              echo
+              echo "- 结果：SKIP（${skip_reason}）"
+              echo "- tag：${TAG:-<无>}"
+              echo "- 说明：已有 Release 时手动触发默认跳过；需重建请勾选 force=true"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "将构建 ${TAG}（Release 已存在：${exists}，force=${FORCE:-false}）"
+          fi
+
+      - name: Build deb in ubuntu:20.04 container
+        if: steps.release.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          pulled="false"
+          for attempt in 1 2 3; do
+            if docker pull ubuntu:20.04; then
+              pulled="true"
+              break
+            fi
+            echo "docker pull ubuntu:20.04 失败（第 ${attempt}/3 次），稍后重试" >&2
+            sleep $((attempt * 5))
+          done
+          [ "$pulled" = "true" ] || { echo "::error::无法拉取 ubuntu:20.04 镜像"; exit 1; }
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            -e TAG="$TAG" \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            ubuntu:20.04 bash /workspace/.github/scripts/container-build.sh
+
+      - name: Upload build artifacts
+        if: steps.release.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: uu-remote-linux-${{ steps.meta.outputs.version }}-kylin1
+          path: dist/**
+          if-no-files-found: error
+
+      - name: Publish or update GitHub Release
+        if: steps.release.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          EXISTS: ${{ steps.release.outputs.exists }}
+        run: |
+          set -Eeuo pipefail
+          deb="$(ls dist/uu-remote-linux_*.deb | head -n1)"
+          srcpkg="$(ls dist/uu-remote-linux-*-source-for-kylin1.tar.gz | head -n1)"
+          [ -f "$deb" ] || { echo "::error::找不到 deb"; exit 1; }
+          [ -f "$srcpkg" ] || { echo "::error::找不到源码包"; exit 1; }
+          [ -f dist/SHA256SUMS ] || { echo "::error::找不到 SHA256SUMS"; exit 1; }
+
+          tmpd="$(mktemp -d)"
+          trap 'rm -rf "$tmpd"' EXIT
+          dpkg-deb -x "$deb" "$tmpd"
+          max_glibc="$(objdump -T "$tmpd/usr/bin/uuremote-server" \
+            | grep -oE 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -n1)"
+          [ -n "$max_glibc" ] || { echo "::error::无法读取 max GLIBC"; exit 1; }
+
+          source_commit="$(tar -xOzf "$srcpkg" --wildcards '*/SOURCE_COMMIT' | head -n1)"
+          source_commit="${source_commit:-unknown}"
+
+          asset_info=""
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            sha="${line%% *}"
+            name="${line#*  }"
+            size="$(stat -c '%s' "dist/$name")"
+            asset_info="${asset_info}    ${sha}  ${name} (${size} bytes)"$'\n'
+          done < dist/SHA256SUMS
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "# UU Remote Linux ${TAG} for Kylin V10 SP1（非官方构建）"
+            echo
+            echo "> **非官方构建**：与网易（NetEase）无关，非官方构建；仅用于银河麒麟 V10 SP1 兼容环境（glibc 2.31 / GLib 2.64 / X11）。"
+            echo
+            echo "- 上游项目：https://github.com/VallierDev/uu-remote-linux"
+            echo "- 上游 Release：https://github.com/VallierDev/uu-remote-linux/releases/tag/${TAG}"
+            echo "- 构建环境：GitHub Actions，ubuntu:20.04 容器（glibc 2.31），Rust stable，仅 X11（未包含 wayland / portal / engine-plugins / viewer）"
+            echo "- 兼容性：二进制最高需要 GLIBC_${max_glibc}（≤ 2.31），ldd 无缺失"
+            echo "- 已知限制：无 apt 软件源/自动升级；仅在麒麟 V10 SP1 兼容环境测试；无 viewer；编解码能力取决于本机 FFmpeg 与 CPU"
+            echo
+            echo "## 安装"
+            echo
+            echo "    sudo apt install -y ./uu-remote-linux_${VERSION}+kylin1_amd64.deb"
+            echo "    systemctl --user daemon-reload"
+            echo "    systemctl --user enable --now uuremote-native.service"
+            echo "    uuremote-server show"
+            echo
+            echo "## 资产"
+            echo
+            echo "- $(basename "$deb")"
+            echo "- $(basename "$srcpkg")"
+            echo "- SHA256SUMS"
+            echo
+            echo "文件大小与 SHA256（与 SHA256SUMS 一致）："
+            echo
+            printf '%s' "$asset_info"
+            echo
+            echo "## 源码与许可证"
+            echo
+            echo "- 许可证：GPL-3.0-or-later（见本仓库 LICENSE）"
+            echo "- 上游源码：https://github.com/VallierDev/uu-remote-linux（tag ${TAG}，提交 ${source_commit}）"
+            echo "- 对应源码包：$(basename "$srcpkg")（含上游源码、kylin-changes.patch、SOURCE_COMMIT、UPSTREAM_TAG 与构建脚本）"
+            echo "- 构建脚本：本仓库 scripts/ 与 .github/workflows/build.yml"
+            echo "- 安全提醒：请勿分享账号登录凭据或二维码登录信息。"
+          } > "$notes"
+
+          if [ "$EXISTS" = "true" ]; then
+            gh release upload "$TAG" "$deb" dist/SHA256SUMS "$srcpkg" --clobber
+            gh release edit "$TAG" \
+              --title "UU Remote Linux ${TAG} (Kylin V10 SP1, 非官方)" \
+              --notes-file "$notes"
+          else
+            gh release create "$TAG" "$deb" dist/SHA256SUMS "$srcpkg" \
+              --target "$GITHUB_SHA" \
+              --title "UU Remote Linux ${TAG} (Kylin V10 SP1, 非官方)" \
+              --notes-file "$notes"
+          fi
+
+      - name: Write Step Summary
+        if: always()
+        env:
+          SKIP: ${{ steps.release.outputs.skip }}
+          SKIP_REASON: ${{ steps.release.outputs.skip_reason }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -Eeuo pipefail
+          if [ "${SKIP:-}" = "true" ]; then
+            exit 0
+          fi
+          if [ ! -f dist/SHA256SUMS ]; then
+            {
+              echo "## Build Kylin deb"
+              echo
+              echo "- 结果：未产出产物（请查看失败步骤）"
+              echo "- tag：${TAG:-<无>}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          deb="$(ls dist/uu-remote-linux_*.deb | head -n1)"
+          tmpd="$(mktemp -d)"
+          trap 'rm -rf "$tmpd"' EXIT
+          dpkg-deb -x "$deb" "$tmpd"
+          max_glibc="$(objdump -T "$tmpd/usr/bin/uuremote-server" \
+            | grep -oE 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -n1)"
+          {
+            echo "## Build Kylin deb"
+            echo
+            echo "- tag：${TAG}"
+            echo "- version：${VERSION}"
+            echo "- Release：已发布/更新（${TAG}）"
+            echo "- max GLIBC：${max_glibc}（上限 2.31）"
+            echo
+            echo "### 产物与 SHA256"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
