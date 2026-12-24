@@ -1,0 +1,257 @@
+name: Build Kylin VLC debs
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'VLC 源码版本（如 3.0.21）'
+        required: false
+        default: '3.0.21'
+        type: string
+      revision:
+        description: '打包修订后缀（如 0kylin3）'
+        required: false
+        default: '0kylin3'
+        type: string
+      force:
+        description: '该版本 Release 已存在时是否强制重建并更新资产'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-kylin-vlc
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate build inputs
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REVISION: ${{ inputs.revision }}
+        run: |
+          set -Eeuo pipefail
+          version="${INPUT_VERSION:-3.0.21}"
+          revision="${INPUT_REVISION:-0kylin3}"
+          case "$version" in
+            ''|*$'\n'*|*$'\r'*) echo "::error::version 非法：$version"; exit 1 ;;
+          esac
+          case "$revision" in
+            ''|*$'\n'*|*$'\r'*) echo "::error::revision 非法：$revision"; exit 1 ;;
+          esac
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::version 格式非法：$version（示例：3.0.21）"; exit 1; }
+          printf '%s' "$revision" | grep -Eq '^[0-9]+kylin[0-9]+$' \
+            || { echo "::error::revision 格式非法：$revision（示例：0kylin3）"; exit 1; }
+          {
+            echo "version=$version"
+            echo "revision=$revision"
+            echo "pkg_version=${version}-${revision}"
+            echo "tag=vlc-v${version}-${revision}"
+          } >> "$GITHUB_OUTPUT"
+          echo "VLC ${version} → 包版本 ${version}-${revision}，Release tag：vlc-v${version}-${revision}"
+
+      - name: Check existing Release and decide skip
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -Eeuo pipefail
+          skip="false"
+          skip_reason=""
+          exists="false"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}")" \
+            || { echo "::error::查询 Release API 失败"; exit 1; }
+          case "$status" in
+            200) exists="true" ;;
+            404) exists="false" ;;
+            *)
+              echo "::error::查询 Release API 返回异常状态码：$status"
+              exit 1
+              ;;
+          esac
+          if [ "$exists" = "true" ] && [ "${FORCE:-false}" != "true" ]; then
+            skip="true"
+            skip_reason="release-exists"
+          fi
+          {
+            echo "skip=$skip"
+            echo "skip_reason=$skip_reason"
+            echo "exists=$exists"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$skip" = "true" ]; then
+            echo "SKIP: ${TAG} skipped (${skip_reason})"
+            {
+              echo "## Build Kylin VLC debs"
+              echo
+              echo "- 结果：SKIP（${skip_reason}）"
+              echo "- tag：${TAG}"
+              echo "- 说明：已有 Release 时手动触发默认跳过；需重建请勾选 force=true"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "将构建 ${TAG}（Release 已存在：${exists}，force=${FORCE:-false}）"
+          fi
+
+      - name: Build VLC debs in ubuntu:20.04 container
+        if: steps.release.outputs.skip != 'true'
+        env:
+          VLC_VERSION: ${{ steps.meta.outputs.version }}
+          PKG_REVISION: ${{ steps.meta.outputs.revision }}
+        run: |
+          set -Eeuo pipefail
+          pulled="false"
+          for attempt in 1 2 3; do
+            if docker pull ubuntu:20.04; then
+              pulled="true"
+              break
+            fi
+            echo "docker pull ubuntu:20.04 失败（第 ${attempt}/3 次），稍后重试" >&2
+            sleep $((attempt * 5))
+          done
+          [ "$pulled" = "true" ] || { echo "::error::无法拉取 ubuntu:20.04 镜像"; exit 1; }
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            -e VLC_VERSION="$VLC_VERSION" \
+            -e PKG_REVISION="$PKG_REVISION" \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            ubuntu:20.04 bash /workspace/.github/scripts/container-build-vlc.sh
+
+      - name: Upload build artifacts
+        if: steps.release.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vlc-${{ steps.meta.outputs.pkg_version }}-kylin-amd64
+          path: dist-vlc/**
+          if-no-files-found: error
+
+      - name: Publish or update GitHub Release
+        id: publish
+        if: steps.release.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          REVISION: ${{ steps.meta.outputs.revision }}
+          PKG_VERSION: ${{ steps.meta.outputs.pkg_version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          EXISTS: ${{ steps.release.outputs.exists }}
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          debs=(dist-vlc/*.deb)
+          shopt -u nullglob
+          [ "${#debs[@]}" -eq 7 ] || { echo "::error::期望 dist-vlc 下恰好 7 个 deb，实际 ${#debs[@]} 个"; exit 1; }
+          srcpkg="dist-vlc/vlc-${VERSION}-source.tar.xz"
+          [ -f "$srcpkg" ] || { echo "::error::找不到源码包"; exit 1; }
+          [ -f dist-vlc/SHA256SUMS ] || { echo "::error::找不到 SHA256SUMS"; exit 1; }
+
+          asset_info=""
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            sha="${line%% *}"
+            name="${line#*  }"
+            size="$(stat -c '%s' "dist-vlc/$name")"
+            asset_info="${asset_info}    ${sha}  ${name} (${size} bytes)"$'\n'
+          done < dist-vlc/SHA256SUMS
+
+          notes="$RUNNER_TEMP/release-notes-vlc.md"
+          {
+            echo "# VLC ${VERSION} 源码构建（银河麒麟 V10 SP1 / x64）"
+            echo
+            echo "> **非 VideoLAN 官方二进制包**：由本仓库从 VLC 官方源码为银河麒麟 V10 SP1（x64、glibc 2.31、Qt 5.12、ffmpeg 4.2）构建。"
+            echo "> VLC 本身采用 GPL-2.0-or-later 许可证，本仓库仅负责构建与打包脚本。"
+            echo
+            echo "- 源码版本：VLC ${VERSION}（VideoLAN 官方源码）"
+            echo "- 包版本：\`${PKG_VERSION}\`"
+            echo "- 构建环境：GitHub Actions，ubuntu:20.04 容器（glibc 2.31），Qt 5.12，ffmpeg 4.2"
+            echo "- 产物：与发行版同名的 7 个拆分包（apt 走正常升级路径，不卸载系统组件）"
+            echo "- 已知限制：未启用 a52 / pulse / libplacebo / skins2；a52 解码由 ffmpeg 接管，音频走 ALSA"
+            echo
+            echo "## 安装"
+            echo
+            echo '```bash'
+            echo "sudo apt install -y ./vlc_${PKG_VERSION}_amd64.deb ./libvlc5_${PKG_VERSION}_amd64.deb ./libvlccore9_${PKG_VERSION}_amd64.deb ./libvlc-bin_${PKG_VERSION}_amd64.deb ./vlc-bin_${PKG_VERSION}_amd64.deb ./vlc-data_${PKG_VERSION}_amd64.deb ./vlc-plugin-base_${PKG_VERSION}_amd64.deb"
+            echo '```'
+            echo
+            echo "或先下载本仓库的 \`vlc/install.sh\`，把全部 deb 放到同目录 \`dist/\` 后执行 \`sudo ./install.sh\`。"
+            echo
+            echo "## 资产"
+            echo
+            for d in "${debs[@]}"; do echo "- $(basename "$d")"; done
+            echo "- $(basename "$srcpkg")"
+            echo "- SHA256SUMS"
+            echo
+            echo "文件大小与 SHA256（与 SHA256SUMS 一致）："
+            echo
+            printf '%s' "$asset_info"
+            echo
+            echo "## 源码与许可证"
+            echo
+            echo "- VLC 源码：https://www.videolan.org/vlc/ （版本 ${VERSION}，本 Release 附带 \`$(basename "$srcpkg")\`）"
+            echo "- 构建脚本：本仓库 \`vlc/\`、\`.github/scripts/container-build-vlc.sh\`、\`.github/workflows/build-vlc.yml\`"
+            echo "- 许可证：VLC 为 GPL-2.0-or-later；本仓库脚本为 GPL-3.0-or-later"
+          } > "$notes"
+
+          if [ "$EXISTS" = "true" ]; then
+            gh release upload "$TAG" "${debs[@]}" "$srcpkg" dist-vlc/SHA256SUMS --clobber
+            gh release edit "$TAG" \
+              --title "VLC ${VERSION} (${PKG_VERSION}, Kylin V10 SP1 x64)" \
+              --notes-file "$notes"
+          else
+            gh release create "$TAG" "${debs[@]}" "$srcpkg" dist-vlc/SHA256SUMS \
+              --target "$GITHUB_SHA" \
+              --title "VLC ${VERSION} (${PKG_VERSION}, Kylin V10 SP1 x64)" \
+              --notes-file "$notes"
+          fi
+
+      - name: Write Step Summary
+        if: always()
+        env:
+          SKIP: ${{ steps.release.outputs.skip }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PKG_VERSION: ${{ steps.meta.outputs.pkg_version }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          set -Eeuo pipefail
+          if [ "${SKIP:-}" = "true" ]; then
+            exit 0
+          fi
+          {
+            echo "## Build Kylin VLC debs"
+            echo
+            echo "- tag：${TAG}"
+            echo "- package version：${PKG_VERSION}"
+            if [ "${PUBLISH_OUTCOME:-}" = "success" ]; then
+              echo "- Release：已发布/更新（${TAG}）"
+            else
+              echo "- Release：未发布（publish outcome: ${PUBLISH_OUTCOME:-unknown}），请查看 Publish 步骤日志"
+            fi
+            if [ -f dist-vlc/SHA256SUMS ]; then
+              echo
+              echo "### 产物与 SHA256"
+              echo
+              echo '```'
+              cat dist-vlc/SHA256SUMS
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

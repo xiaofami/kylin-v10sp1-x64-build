@@ -1,7 +1,10 @@
 # 构建产物与临时目录
 dist/
 work/
+dist-vlc/
+work-vlc/
 *.deb
 *.log
 *.tar.gz
+*.tar.xz
 target/
