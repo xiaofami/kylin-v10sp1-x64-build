@@ -332,15 +332,6 @@ phase_install() {
         ( cd "$STAGE/usr/bin" && for a in cvlc rvlc qvlc nvlc; do ln -sfn vlc "$a"; done )
     fi
 
-    # 安装完整性检查：缺关键文件就别继续拆包，免得打出空包
-    local missing=""
-    [ -x "$STAGE/usr/bin/vlc" ] || missing="$missing /usr/bin/vlc"
-    [ -x "$STAGE/usr/bin/vlc-cache-gen" ] || missing="$missing /usr/bin/vlc-cache-gen"
-    compgen -G "$STAGE/usr/lib/libvlccore.so.9*" >/dev/null || missing="$missing libvlccore.so.9"
-    compgen -G "$STAGE/usr/lib/libvlc.so.5*" >/dev/null || missing="$missing libvlc.so.5"
-    [ -d "$STAGE/usr/lib/vlc/plugins" ] || missing="$missing /usr/lib/vlc/plugins"
-    [ -z "$missing" ] || die "暂存目录缺少关键产物：$missing（详见 $LOGS/install.log）"
-
     # 【坑 4·最容易翻车】vlc 运行时靠 /proc/self/maps 反推自己的路径：
     #   libdir = <libvlccore 所在目录>/vlc ，插件 = libdir/plugins
     # 所以库在 usr/lib/x86_64-linux-gnu 时，插件必须在
@@ -357,6 +348,32 @@ phase_install() {
         rmdir "$STAGE/usr/lib/vlc" 2>/dev/null
     fi
     rm -f "$ma/vlc/libcompat.a" 2>/dev/null
+
+    # vlc-cache-gen 原生被 make install 装到 $(vlclibdir)（即 $ma/vlc/），
+    # 但发行版布局与 postinst / 校验脚本都期望它在 /usr/bin。
+    # make install 完整成功时 /usr/bin 下不会有它，这里统一补齐并清理原位置。
+    if [ ! -x "$STAGE/usr/bin/vlc-cache-gen" ]; then
+        local gen=""
+        for gen in "$ma/vlc/vlc-cache-gen" "$STAGE/usr/lib/vlc/vlc-cache-gen" "$SRC/vlc-$VLC_VERSION/bin/.libs/vlc-cache-gen"; do
+            if [ -x "$gen" ]; then
+                mkdir -p "$STAGE/usr/bin"
+                cp -a "$gen" "$STAGE/usr/bin/vlc-cache-gen"
+                msg "将 vlc-cache-gen 安装到 /usr/bin（来源：${gen#$STAGE}）"
+                break
+            fi
+        done
+    fi
+    rm -f "$ma/vlc/vlc-cache-gen" 2>/dev/null
+
+    # 安装完整性检查（基于最终布局）：缺关键文件就别继续拆包，免得打出空包
+    local missing=""
+    [ -x "$STAGE/usr/bin/vlc" ] || missing="$missing /usr/bin/vlc"
+    [ -x "$STAGE/usr/bin/vlc-cache-gen" ] || missing="$missing /usr/bin/vlc-cache-gen"
+    compgen -G "$ma/libvlccore.so.9*" >/dev/null || missing="$missing libvlccore.so.9"
+    compgen -G "$ma/libvlc.so.5*" >/dev/null || missing="$missing libvlc.so.5"
+    [ -d "$ma/vlc/plugins" ] || missing="$missing vlc/plugins"
+    [ -d "$ma/vlc/lua" ] || missing="$missing vlc/lua"
+    [ -z "$missing" ] || die "暂存目录缺少关键产物：$missing（详见 $LOGS/install.log）"
 
     # 重新生成插件缓存（此时路径已正确）
     if [ -x "$STAGE/usr/bin/vlc-cache-gen" ] && [ -d "$ma/vlc/plugins" ]; then
