@@ -176,6 +176,11 @@ def main():
     stage = os.path.abspath(args.stage)
     outdir = os.path.abspath(args.outdir)
     ver = args.version
+    vlc_upstream = ver.split("-", 1)[0]
+    plugin_dir = os.path.join(stage, "usr/lib/x86_64-linux-gnu/vlc/plugins")
+    plugin_count = 0
+    for _dirpath, _dirs, _names in os.walk(plugin_dir):
+        plugin_count += sum(1 for _n in _names if _n.endswith(".so"))
     os.makedirs(outdir, exist_ok=True)
     # 暂存目录放在 outdir 的**上一级**：既不在产物目录里堆文件，
     # 又保证跟产物同分区（/tmp 常是 10M tmpfs，放那会写炸）
@@ -240,12 +245,12 @@ def main():
         ctrl.append("Homepage: https://www.videolan.org/vlc/")
         ctrl.append("Description: %s" % spec["desc"])
         if name == "vlc":
-            ctrl.append(" VLC 3.0.21 Vetinari, 由上游源码为本机 (银河麒麟 V10 SP1, glibc 2.31)")
+            ctrl.append(" VLC %s, 由上游源码为本机 (银河麒麟 V10 SP1, glibc 2.31)" % vlc_upstream)
             ctrl.append(" 编译。含 ffmpeg 解码、Qt5 图形界面、XCB/EGL/GL 视频输出、")
-            ctrl.append(" ALSA 音频、DVD/蓝光/网络串流，共 331 个插件模块。")
+            ctrl.append(" ALSA 音频、DVD/蓝光/网络串流，共 %d 个插件模块。" % plugin_count)
             ctrl.append(" 本包为元包，实际文件在 vlc-bin / vlc-data / vlc-plugin-base 中。")
         else:
-            ctrl.append(" 由 VLC 3.0.21 源码为银河麒麟 V10 SP1 编译。")
+            ctrl.append(" 由 VLC %s 源码为银河麒麟 V10 SP1 编译。" % vlc_upstream)
         with open(os.path.join(root, "DEBIAN", "control"), "w") as fh:
             fh.write("\n".join(ctrl) + "\n")
 

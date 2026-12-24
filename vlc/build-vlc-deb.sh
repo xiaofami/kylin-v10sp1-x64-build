@@ -100,7 +100,7 @@ phase_source() {
 # ------------------------------------------------------------------ 2. 依赖
 # 这些是实测能编出完整功能的清单（含 GUI、ffmpeg、xcb、alsa、常用 codec）
 DEPS_CORE="
-build-essential libtool libtool-bin autoconf automake pkg-config patch bison flex
+build-essential libtool libtool-bin autoconf automake pkg-config patch bison flex gettext
 qtbase5-dev qtbase5-dev-tools libqt5svg5-dev libqt5x11extras5-dev qttools5-dev-tools
 libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
 libx11-dev libxcb1-dev libxext-dev libxinerama-dev libxpm-dev libxkbcommon-dev
@@ -306,11 +306,21 @@ phase_install() {
     export TMPDIR="$WORK/tmp"
     rm -rf "$STAGE"; mkdir -p "$STAGE"
 
+    # 【坑 5】容器里若缺 gettext，configure 会把 MSGFMT 设为空操作 ":"，
+    # share/Makefile 的 "vlc.appdata.xml: vlc.appdata.xml.in" 规则静默返回 0
+    # 却不产出文件，随后 install-appdataDATA 找不到 ./vlc.appdata.xml 而中断，
+    # 导致 src/modules/lib/bin 全部没安装。这里直接兜底补一份生成物。
+    local sdir="$SRC/vlc-$VLC_VERSION/share"
+    if [ ! -f "$sdir/vlc.appdata.xml" ] && [ -f "$sdir/vlc.appdata.xml.in" ]; then
+        cp -f "$sdir/vlc.appdata.xml.in" "$sdir/vlc.appdata.xml"
+        msg "手工生成 share/vlc.appdata.xml（无 msgfmt 兜底）"
+    fi
+
     # 【坑 3】make install 有两个必挂点：
     #  a) libtool 在 DESTDIR 下 relink 模块，带 -z defs 会失败
     #  b) plugins.dat 规则要扫源码树的 modules/，而 .so 还在 .libs 子目录里，扫不到
-    # 跳过 plugins.dat，失败就手工补文件
-    if ! make install DESTDIR="$STAGE" -o ../modules/plugins.dat >"$LOGS/install.log" 2>&1; then
+    # 跳过 plugins.dat，并用 -k 让单点失败不阻塞后续子目录的安装
+    if ! make -k install DESTDIR="$STAGE" -o ../modules/plugins.dat >"$LOGS/install.log" 2>&1; then
         warn "make install 返回非 0，日志尾部："
         tail -40 "$LOGS/install.log" | sed 's/^/    /'
     fi
@@ -321,6 +331,15 @@ phase_install() {
         cp -a bin/.libs/vlc-cache-gen "$STAGE/usr/bin/" 2>/dev/null
         ( cd "$STAGE/usr/bin" && for a in cvlc rvlc qvlc nvlc; do ln -sfn vlc "$a"; done )
     fi
+
+    # 安装完整性检查：缺关键文件就别继续拆包，免得打出空包
+    local missing=""
+    [ -x "$STAGE/usr/bin/vlc" ] || missing="$missing /usr/bin/vlc"
+    [ -x "$STAGE/usr/bin/vlc-cache-gen" ] || missing="$missing /usr/bin/vlc-cache-gen"
+    compgen -G "$STAGE/usr/lib/libvlccore.so.9*" >/dev/null || missing="$missing libvlccore.so.9"
+    compgen -G "$STAGE/usr/lib/libvlc.so.5*" >/dev/null || missing="$missing libvlc.so.5"
+    [ -d "$STAGE/usr/lib/vlc/plugins" ] || missing="$missing /usr/lib/vlc/plugins"
+    [ -z "$missing" ] || die "暂存目录缺少关键产物：$missing（详见 $LOGS/install.log）"
 
     # 【坑 4·最容易翻车】vlc 运行时靠 /proc/self/maps 反推自己的路径：
     #   libdir = <libvlccore 所在目录>/vlc ，插件 = libdir/plugins
