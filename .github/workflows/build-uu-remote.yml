@@ -253,7 +253,7 @@ jobs:
             echo "- 许可证：GPL-3.0-or-later（见本仓库 LICENSE）"
             echo "- 上游源码：https://github.com/VallierDev/uu-remote-linux（tag ${TAG}，提交 ${source_commit}）"
             echo "- 对应源码包：$(basename "$srcpkg")（含上游源码、kylin-changes.patch、SOURCE_COMMIT、UPSTREAM_TAG 与构建脚本）"
-            echo "- 构建脚本：本仓库 uu-remote/ 与 .github/workflows/build.yml"
+            echo "- 构建脚本：本仓库 uu-remote/ 与 .github/workflows/build-uu-remote.yml"
             echo "- 安全提醒：请勿分享账号登录凭据或二维码登录信息。"
           } > "$notes"
 

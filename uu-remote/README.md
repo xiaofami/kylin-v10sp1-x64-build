@@ -42,13 +42,13 @@ uuremote-server show
 2. 或使用 `gh` CLI：
 
 ```bash
-gh workflow run build.yml -R xiaofami/kylin-v10sp1-x64-build -f ref=v0.2.85
+gh workflow run build-uu-remote.yml -R xiaofami/kylin-v10sp1-x64-build -f ref=v0.2.85
 ```
 
 若该版本 Release 已存在并需要强制重建/更新资产，加 `-f force=true`（`ref` 留空则自动解析上游最新 tag）：
 
 ```bash
-gh workflow run build.yml -R xiaofami/kylin-v10sp1-x64-build -f force=true
+gh workflow run build-uu-remote.yml -R xiaofami/kylin-v10sp1-x64-build -f force=true
 ```
 
 ## 本地自行构建（麒麟本机）
@@ -78,7 +78,7 @@ uu-remote/verify-deb.sh /path/to/uu-remote-linux_0.2.85+kylin1_amd64.deb
 
 ## 构建流程简述
 
-GitHub Actions 工作流 `.github/workflows/build.yml`：
+GitHub Actions 工作流 `.github/workflows/build-uu-remote.yml`：
 
 1. 校验/解析上游 tag（`git ls-remote`，不依赖额外 API 额度）；
 2. 检查该版本 Release 是否已存在，按规则跳过或继续；

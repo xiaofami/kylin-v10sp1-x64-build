@@ -112,7 +112,7 @@ git -C "$src" rev-parse HEAD > "$stage/SOURCE_COMMIT"
 printf "%s\n" "$tag" > "$stage/UPSTREAM_TAG"
 mkdir -p "$stage/build-scripts/uu-remote" "$stage/build-scripts/.github/workflows"
 cp "$repo/uu-remote/uu-remote-kylin-build.sh" "$repo/uu-remote/verify-deb.sh" "$repo/uu-remote/container-build.sh" "$stage/build-scripts/uu-remote/"
-cp "$repo/.github/workflows/build.yml" "$stage/build-scripts/.github/workflows/build.yml"
+cp "$repo/.github/workflows/build-uu-remote.yml" "$stage/build-scripts/.github/workflows/build-uu-remote.yml"
 tar -C "$4" -czf "$5/$6.tar.gz" "$6"
 ' builder "$SRC" "$stage" "$TAG" "$stage_parent" "$DIST_DIR" "$src_base"
 

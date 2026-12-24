@@ -4,7 +4,7 @@
 
 | 项目 | 目录 | 产物 | 工作流 | Release tag 示例 |
 | --- | --- | --- | --- | --- |
-| **UU Remote Linux 被控端**（非官方） | [`uu-remote/`](uu-remote/README.md) | `uu-remote-linux_<版本>+kylin1_amd64.deb` | `.github/workflows/build.yml` | `v0.2.85` |
+| **UU Remote Linux 被控端**（非官方） | [`uu-remote/`](uu-remote/README.md) | `uu-remote-linux_<版本>+kylin1_amd64.deb` | `.github/workflows/build-uu-remote.yml` | `v0.2.85` |
 | **VLC**（官方源码构建） | [`vlc/`](vlc/README.md) | 7 个同名拆分 deb（`vlc` / `vlc-bin` / `vlc-data` / `vlc-plugin-base` / `libvlc5` / `libvlccore9` / `libvlc-bin`） | `.github/workflows/build-vlc.yml` | `vlc-v3.0.21-0kylin3` |
 
 两个工作流都使用 `ubuntu:20.04`（glibc 2.31）容器构建，产物均发布在本仓库的
@@ -27,7 +27,7 @@
 │   ├── verify-vlc-debs.sh
 │   └── container-build.sh
 ├── .github/workflows/
-│   ├── build.yml              # UU Remote 自动/手动构建发布
+│   ├── build-uu-remote.yml    # UU Remote 自动/手动构建发布
 │   └── build-vlc.yml          # VLC 手动构建发布
 ├── LICENSE
 └── README.md
@@ -42,7 +42,7 @@
 
 ```bash
 # UU Remote（ref 留空自动取上游最新 tag；已有 Release 时需加 -f force=true 重建）
-gh workflow run build.yml -R xiaofami/kylin-v10sp1-x64-build -f ref=v0.2.85
+gh workflow run build-uu-remote.yml -R xiaofami/kylin-v10sp1-x64-build -f ref=v0.2.85
 
 # VLC（默认 3.0.21 / 0kylin3；已有 Release 时需加 -f force=true 重建）
 gh workflow run build-vlc.yml -R xiaofami/kylin-v10sp1-x64-build -f version=3.0.21 -f revision=0kylin3
