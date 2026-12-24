@@ -40,6 +40,7 @@ apt-get update
 log "安装基础工具"
 apt-get install -y --no-install-recommends \
   ca-certificates curl xz-utils python3 binutils file dpkg-dev \
+  build-essential pkg-config \
   || die "基础工具安装失败"
 
 # ---------- 2. 环境摘要 ----------
