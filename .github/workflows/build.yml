@@ -1,4 +1,4 @@
-name: Build Kylin deb
+name: Build UU Remote Kylin deb
 
 on:
   schedule:
@@ -140,7 +140,7 @@ jobs:
             msg="SKIP: ${TAG:-<no-tag>} skipped (${skip_reason})"
             echo "$msg"
             {
-              echo "## Build Kylin deb"
+              echo "## Build UU Remote Kylin deb"
               echo
               echo "- 结果：SKIP（${skip_reason}）"
               echo "- tag：${TAG:-<无>}"
@@ -173,7 +173,7 @@ jobs:
             -e TAG="$TAG" \
             -e HOST_UID="$(id -u)" \
             -e HOST_GID="$(id -g)" \
-            ubuntu:20.04 bash /workspace/.github/scripts/container-build.sh
+            ubuntu:20.04 bash /workspace/uu-remote/container-build.sh
 
       - name: Upload build artifacts
         if: steps.release.outputs.skip != 'true'
@@ -253,7 +253,7 @@ jobs:
             echo "- 许可证：GPL-3.0-or-later（见本仓库 LICENSE）"
             echo "- 上游源码：https://github.com/VallierDev/uu-remote-linux（tag ${TAG}，提交 ${source_commit}）"
             echo "- 对应源码包：$(basename "$srcpkg")（含上游源码、kylin-changes.patch、SOURCE_COMMIT、UPSTREAM_TAG 与构建脚本）"
-            echo "- 构建脚本：本仓库 scripts/ 与 .github/workflows/build.yml"
+            echo "- 构建脚本：本仓库 uu-remote/ 与 .github/workflows/build.yml"
             echo "- 安全提醒：请勿分享账号登录凭据或二维码登录信息。"
           } > "$notes"
 
@@ -284,7 +284,7 @@ jobs:
           fi
           if [ ! -f dist/SHA256SUMS ]; then
             {
-              echo "## Build Kylin deb"
+              echo "## Build UU Remote Kylin deb"
               echo
               echo "- 结果：未产出产物（请查看失败步骤）"
               echo "- tag：${TAG:-<无>}"
@@ -298,7 +298,7 @@ jobs:
           max_glibc="$(objdump -T "$tmpd/usr/bin/uuremote-server" \
             | grep -oE 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -n1)"
           {
-            echo "## Build Kylin deb"
+            echo "## Build UU Remote Kylin deb"
             echo
             echo "- tag：${TAG}"
             echo "- version：${VERSION}"

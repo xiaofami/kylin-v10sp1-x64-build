@@ -5,7 +5,7 @@
 # 由 workflow 以 root 身份调用：
 #   docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
 #     -e TAG="$TAG" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-#     ubuntu:20.04 bash /workspace/.github/scripts/container-build.sh
+#     ubuntu:20.04 bash /workspace/uu-remote/container-build.sh
 #
 # 步骤：安装依赖 → 创建普通用户 builder → 降权运行构建脚本 → 校验 deb →
 #       生成 GPL 对应源码包与 SHA256SUMS → 归还文件属主权。
@@ -71,7 +71,7 @@ chown builder:builder "$WORK_DIR" "$DIST_DIR"
 # ---------- 4. 以 builder 身份构建 ----------
 log "开始构建 $TAG（builder 用户）"
 runuser -u builder -- env HOME=/home/builder CI=true \
-  bash /workspace/scripts/uu-remote-kylin-build.sh \
+  bash /workspace/uu-remote/uu-remote-kylin-build.sh \
   --ref "$TAG" --suffix +kylin1 \
   --work-dir "$WORK_DIR" --out-dir "$DIST_DIR"
 
@@ -86,7 +86,7 @@ shopt -u nullglob
 DEB="${debs[0]}"
 log "校验 deb：$DEB"
 runuser -u builder -- env HOME=/home/builder CI=true \
-  bash /workspace/scripts/verify-deb.sh "$DEB" --max-glibc 2.31 --suffix +kylin1
+  bash /workspace/uu-remote/verify-deb.sh "$DEB" --max-glibc 2.31 --suffix +kylin1
 
 # ---------- 6. 生成 GPL 对应源码包 ----------
 version_full="$(dpkg-deb -f "$DEB" Version)"
@@ -110,10 +110,9 @@ git -C "$src" add -A -N -- . >/dev/null 2>&1 || true
 git -C "$src" diff HEAD > "$stage/kylin-changes.patch" || true
 git -C "$src" rev-parse HEAD > "$stage/SOURCE_COMMIT"
 printf "%s\n" "$tag" > "$stage/UPSTREAM_TAG"
-mkdir -p "$stage/build-scripts/scripts" "$stage/build-scripts/.github/workflows" "$stage/build-scripts/.github/scripts"
-cp "$repo/scripts/uu-remote-kylin-build.sh" "$repo/scripts/verify-deb.sh" "$stage/build-scripts/scripts/"
+mkdir -p "$stage/build-scripts/uu-remote" "$stage/build-scripts/.github/workflows"
+cp "$repo/uu-remote/uu-remote-kylin-build.sh" "$repo/uu-remote/verify-deb.sh" "$repo/uu-remote/container-build.sh" "$stage/build-scripts/uu-remote/"
 cp "$repo/.github/workflows/build.yml" "$stage/build-scripts/.github/workflows/build.yml"
-cp "$repo/.github/scripts/container-build.sh" "$stage/build-scripts/.github/scripts/container-build.sh"
 tar -C "$4" -czf "$5/$6.tar.gz" "$6"
 ' builder "$SRC" "$stage" "$TAG" "$stage_parent" "$DIST_DIR" "$src_base"
 

@@ -1,7 +1,7 @@
 # VLC for 银河麒麟 V10 SP1 —— 源码构建与打包
 
 从 VLC 官方源码构建适用于银河麒麟桌面 V10 SP1（x64、glibc 2.31、Qt 5.12、ffmpeg 4.2）的 7 个同名 deb 包。
-本目录是 [`xiaofami/uu-remote-kylin-build`](https://github.com/xiaofami/uu-remote-kylin-build) 仓库的一部分。
+本目录是 [`xiaofami/kylin-v10sp1-x64-build`](https://github.com/xiaofami/kylin-v10sp1-x64-build) 仓库中的 `vlc/` 打包项目。
 
 ---
 
@@ -9,7 +9,7 @@
 
 ### 从 GitHub Releases 下载（推荐）
 
-前往本仓库的 [Releases](https://github.com/xiaofami/uu-remote-kylin-build/releases)（tag 形如 `vlc-v3.0.21-0kylin3`）下载 7 个 deb、源码包和 `SHA256SUMS`，然后：
+前往本仓库的 [Releases](https://github.com/xiaofami/kylin-v10sp1-x64-build/releases)（tag 形如 `vlc-v3.0.21-0kylin3`）下载 7 个 deb、源码包和 `SHA256SUMS`，然后：
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -25,10 +25,10 @@ sudo ./install.sh
 ### 触发 GitHub Actions 在线构建
 
 ```bash
-gh workflow run build-vlc.yml -R xiaofami/uu-remote-kylin-build -f version=3.0.21
+gh workflow run build-vlc.yml -R xiaofami/kylin-v10sp1-x64-build -f version=3.0.21
 
 # 重建已存在版本 / 指定打包修订
-gh workflow run build-vlc.yml -R xiaofami/uu-remote-kylin-build \
+gh workflow run build-vlc.yml -R xiaofami/kylin-v10sp1-x64-build \
   -f version=3.0.21 -f revision=0kylin3 -f force=true
 ```
 
@@ -80,7 +80,7 @@ VLC_VERSION=3.0.23 PKG_REVISION=0kylin1 ./build-vlc-deb.sh
 | `vlc` | 元包，只负责依赖，无实际文件 |
 | `vlc-bin` | `/usr/bin/vlc` 及 cvlc/rvlc/qvlc/nvlc、lua 脚本、xcb 事件库 |
 | `vlc-data` | `/usr/share/vlc`（皮肤、图标、翻译、桌面文件） |
-| `vlc-plugin-base` | 331 个插件模块 |
+| `vlc-plugin-base` | 340 个插件模块 |
 | `libvlc5` | `libvlc.so.5` |
 | `libvlccore9` | `libvlccore.so.9` |
 | `libvlc-bin` | `vlc-cache-gen`（插件缓存工具） |
@@ -187,7 +187,7 @@ relocation R_X86_64_PC32 against symbol ... can not be used when making a shared
 **Q：编译通过但 vlc 打不开界面 / 播放没反应**
 先跑 `vlc -vvv 文件名 2>&1 | head -50` 看日志。
 如果一行日志都没有 → 99% 是插件路径问题（见上面第 5 条），检查
-`/usr/lib/x86_64-linux-gnu/vlc/plugins/` 是否存在且里面有 331 个 `.so`。
+`/usr/lib/x86_64-linux-gnu/vlc/plugins/` 是否存在且里面有 340 个 `.so`。
 
 **Q：`apt install` 报要卸载一堆东西**
 说明用错包了（拿到的是旧的合并包）。用本目录 `install.sh`，它会先认出来并清理。
@@ -237,13 +237,14 @@ vlc/
 ├── pack_debs.py        把 install 产物拆成 7 个 deb
 ├── install.sh          一键安装（自动处理旧包冲突）
 ├── verify-vlc-debs.sh  校验 7 个产物包（元数据/目录结构/ldd/glibc 上限）
+├── container-build.sh  CI 容器内构建/校验/源码包/SHA256SUMS 封装
 ├── README.md           本文档
 └── dist/               本机构建产物（构建后生成，已被 .gitignore 忽略）
 ```
 
-CI 相关文件：`.github/workflows/build-vlc.yml`、`.github/scripts/container-build-vlc.sh`。
+CI 工作流：`.github/workflows/build-vlc.yml`（调用本目录的 `container-build.sh`）。
 
 ## 八、许可证
 
 VLC 本身采用 **GPL-2.0-or-later**；本仓库的构建脚本遵循 **GPL-3.0-or-later**。
-每个 Release 附带对应版本的 VLC 官方源码包 `vlc-<版本>-source.tar.xz`，构建脚本见本目录与 `.github/`。
+每个 Release 附带对应版本的 VLC 官方源码包 `vlc-<版本>-source.tar.xz`，构建脚本见本目录与 `.github/workflows/build-vlc.yml`。

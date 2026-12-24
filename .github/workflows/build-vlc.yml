@@ -134,7 +134,7 @@ jobs:
             -e PKG_REVISION="$PKG_REVISION" \
             -e HOST_UID="$(id -u)" \
             -e HOST_GID="$(id -g)" \
-            ubuntu:20.04 bash /workspace/.github/scripts/container-build-vlc.sh
+            ubuntu:20.04 bash /workspace/vlc/container-build.sh
 
       - name: Upload build artifacts
         if: steps.release.outputs.skip != 'true'
@@ -208,7 +208,7 @@ jobs:
             echo "## 源码与许可证"
             echo
             echo "- VLC 源码：https://www.videolan.org/vlc/ （版本 ${VERSION}，本 Release 附带 \`$(basename "$srcpkg")\`）"
-            echo "- 构建脚本：本仓库 \`vlc/\`、\`.github/scripts/container-build-vlc.sh\`、\`.github/workflows/build-vlc.yml\`"
+            echo "- 构建脚本：本仓库 \`vlc/\`（含 \`container-build.sh\`）与 \`.github/workflows/build-vlc.yml\`"
             echo "- 许可证：VLC 为 GPL-2.0-or-later；本仓库脚本为 GPL-3.0-or-later"
           } > "$notes"
 

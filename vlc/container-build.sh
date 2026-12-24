@@ -6,7 +6,7 @@
 #   docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
 #     -e VLC_VERSION=3.0.21 -e PKG_REVISION=0kylin3 \
 #     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-#     ubuntu:20.04 bash /workspace/.github/scripts/container-build-vlc.sh
+#     ubuntu:20.04 bash /workspace/vlc/container-build.sh
 #
 # 步骤：安装基础工具 → 调用 vlc/build-vlc-deb.sh 编译并拆成 7 个同名包 →
 #       附上对应源码包 → 校验产物 → 生成 SHA256SUMS → 归还文件属主权。
