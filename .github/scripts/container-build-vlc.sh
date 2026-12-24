@@ -31,7 +31,6 @@ WORK_DIR="/workspace/work-vlc"
 DIST_DIR="/workspace/dist-vlc"
 
 export DEBIAN_FRONTEND=noninteractive
-export TMPDIR="$WORK_DIR/tmp"
 
 log "VLC_VERSION=$VLC_VERSION PKG_VERSION=$PKG_VERSION"
 
@@ -56,6 +55,7 @@ log "  gcc: $(gcc --version 2>/dev/null | head -n1 || echo '<未安装，脚本�
 # ---------- 3. 构建 ----------
 rm -rf "$WORK_DIR" "$DIST_DIR"
 mkdir -p "$WORK_DIR/tmp" "$DIST_DIR"
+export TMPDIR="$WORK_DIR/tmp"
 
 log "开始构建 VLC $VLC_VERSION"
 VLC_VERSION="$VLC_VERSION" \
