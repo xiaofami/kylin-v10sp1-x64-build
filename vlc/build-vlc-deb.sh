@@ -107,7 +107,7 @@ libx11-dev libxcb1-dev libxext-dev libxinerama-dev libxpm-dev libxkbcommon-dev
 libxcb-shm0-dev libxcb-composite0-dev libxcb-xv0-dev libxcb-keysyms1-dev libxcb-randr0-dev
 libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev
 libdbus-1-dev libgnutls28-dev libgcrypt20-dev zlib1g-dev libxml2-dev libarchive-dev
-libasound2-dev libudev-dev liblua5.2-dev liba52-0.7.4-dev
+libasound2-dev libudev-dev liblua5.2-dev liblua5.3-dev lua5.3 liba52-0.7.4-dev
 libfreetype6-dev libfontconfig1-dev libfribidi-dev libharfbuzz-dev libpng-dev libjpeg-dev
 libcairo2-dev librsvg2-dev libass-dev
 libflac-dev libvorbis-dev libogg-dev libopus-dev libspeex-dev libtheora-dev
