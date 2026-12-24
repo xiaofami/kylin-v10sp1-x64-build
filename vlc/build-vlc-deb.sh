@@ -310,7 +310,10 @@ phase_install() {
     #  a) libtool 在 DESTDIR 下 relink 模块，带 -z defs 会失败
     #  b) plugins.dat 规则要扫源码树的 modules/，而 .so 还在 .libs 子目录里，扫不到
     # 跳过 plugins.dat，失败就手工补文件
-    make install DESTDIR="$STAGE" -o ../modules/plugins.dat >"$LOGS/install.log" 2>&1
+    if ! make install DESTDIR="$STAGE" -o ../modules/plugins.dat >"$LOGS/install.log" 2>&1; then
+        warn "make install 返回非 0，日志尾部："
+        tail -40 "$LOGS/install.log" | sed 's/^/    /'
+    fi
     if [ ! -x "$STAGE/usr/bin/vlc" ]; then
         warn "make install 未完整执行，改为手工补齐可执行文件"
         mkdir -p "$STAGE/usr/bin"
