@@ -8,3 +8,6 @@ work-vlc/
 *.tar.gz
 *.tar.xz
 target/
+dist-mdm/
+work-mdm/
+__pycache__/
